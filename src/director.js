@@ -1,7 +1,7 @@
 // Runs the show: shuffles through the attractors, dresses each one in a
 // different palette and camera move, and cross-fades between them.
 
-import { ATTRACTORS, byName } from './attractors.js';
+import { catalog, byName } from './catalog.js';
 import { PALETTES, oledSafe } from './palettes.js';
 import { viewTransform } from './mat4.js';
 
@@ -20,13 +20,20 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // ball about `target` holding all but the wildest 1.5% of it, and the height
 // its underside reaches. Stragglers are excluded so one escaping particle
 // cannot push the camera into the next county.
-function occupancy(positions, m, target, maxSamples = 24000) {
+//
+// `torus` repeats the renderer's display() for systems with a phase clock, so
+// the camera frames the ring that is drawn rather than the raw state.
+function occupancy(positions, m, target, torus = null, maxSamples = 24000) {
   const count = positions.length / 4;
   const stride = Math.max(1, Math.ceil(count / maxSamples));
   const radii = [];
   const heights = [];
   for (let i = 0; i < count; i += stride) {
-    const x = positions[i * 4], y = positions[i * 4 + 1], z = positions[i * 4 + 2];
+    let x = positions[i * 4], y = positions[i * 4 + 1], z = positions[i * 4 + 2];
+    if (torus) {
+      const r = torus[0] + x - torus[1];
+      [x, z] = [r * Math.cos(z), r * Math.sin(z)];
+    }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
     const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
     const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
@@ -63,7 +70,11 @@ export class Director {
     trail = null,
     oled = true,
     slice = null,
+    set = 'classic',
+    palette = null,
+    zoom = 1,
     blend = true,
+    dots = false,
     onChange = () => {}
   } = {}) {
     this.scene = scene;
@@ -76,6 +87,9 @@ export class Director {
     this.trail = trail;
     this.oled = oled;
     this.blend = blend;
+    this.dots = dots;
+    this.palette = palette;
+    this.zoom = zoom;
     this.onChange = onChange;
     this.paused = false;
     this.margin = 1.35;
@@ -86,10 +100,11 @@ export class Director {
     // instances slicing the same list get provably disjoint sets — otherwise
     // each would be picking every n-th entry of its own private shuffle and the
     // two could still land on the same system at the same time.
+    const systems = catalog(set);
     const pool = slice && slice.count > 1
-      ? ATTRACTORS.filter((_, i) => i % slice.count === slice.index)
-      : ATTRACTORS;
-    this.playlist = shuffle(pool.length ? pool : ATTRACTORS, rng);
+      ? systems.filter((_, i) => i % slice.count === slice.index)
+      : systems;
+    this.playlist = shuffle(pool.length ? pool : systems, rng);
     if (start) this.playlist = [start, ...this.playlist.filter(a => a !== start)];
     this.index = 0;
 
@@ -102,6 +117,10 @@ export class Director {
   get current() { return this.playlist[this.index]; }
 
   palettePool() {
+    if (this.palette) {
+      const named = PALETTES.filter(p => p.name.toLowerCase() === this.palette.toLowerCase());
+      if (named.length) return named;
+    }
     if (this.theme === 'dark') return PALETTES.filter(p => p.dark);
     // An explicit request for paper is an explicit request for a light ground,
     // so it is honoured; oledSafe then leaves those palettes alone.
@@ -134,12 +153,23 @@ export class Director {
       shadowColor: palette.shadowColor,
       shadow: r() < 0.7,
       shading: lerp(0.05, 0.3, r()),
-      width: lerp(4, 11, r() ** 1.5),
+      width: lerp(4, 8, r() ** 1.5),
       fade: lerp(0.1, 0.6, r()),
-      tailFade: lerp(0.08, 0.42, r()),
+      tailFade: lerp(0, 0.25, r()),
       // 0 colours by the particle's seed radius, 1 by its index. The notebook
       // offers only these two ends; a value between them is ours.
       colorBy: r() < 0.7 ? 0 : 1,
+      // dots=1: discs at the samples instead of trails. They have no stroke for
+      // the side shading and border ink to follow, so those are off, and they
+      // are a few pixels across. A flat map's shadow would land right under it.
+      ...(this.dots ? {
+        dots: true,
+        shadow: attractor.flat ? false : r() < 0.7,
+        shading: 0.1,
+        borderOpacity: 0,
+        width: lerp(1.6, 3.4, r())
+      } : {}),
+      torus: attractor.torus || null,
       blend: this.blend,
       floorY: -0.5,
       roomHalf: 2,
@@ -153,13 +183,13 @@ export class Director {
     const style = this.dress(attractor);
     style.pixelRatio = this.scene.style ? this.scene.style.pixelRatio : 1;
     this.scene.style = style;
-    this.scene.camera.randomize(this.rng);
+    this.scene.camera.randomize(this.rng, { flat: !!attractor.flat });
     this.scene.sim.reset(attractor);
     this.scene.sim.spinUp();
 
     const { radius, bottom } = occupancy(
-      this.scene.sim.readPositions(), style.transform, this.scene.camera.target);
-    this.margin = lerp(1.22, 1.55, this.rng());
+      this.scene.sim.readPositions(), style.transform, this.scene.camera.target, style.torus);
+    this.margin = lerp(1.22, 1.55, this.rng()) / this.zoom;
     this.scene.camera.frameRadius(radius, this.margin);
 
     // Keep the floor just under the subject and grow the room to match, so a
@@ -183,7 +213,7 @@ export class Director {
     if (!style || camera.drag) return;
 
     const { radius, bottom } = occupancy(
-      this.scene.sim.readPositions(128), style.transform, camera.target);
+      this.scene.sim.readPositions(128), style.transform, camera.target, style.torus);
     if (!(radius > 0)) return;
 
     const before = camera.distance;

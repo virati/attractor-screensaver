@@ -1,10 +1,14 @@
 # Strange Attractor Screensaver
 
-Forty-three strange attractors, integrated and drawn entirely on the GPU, cycling
-one after another as a screensaver. A direct port of Ricky Reusser's
+A hundred and twenty-nine chaotic systems, integrated and drawn entirely on the
+GPU, cycling one after another as a screensaver. Forty-three are a direct port of
+Ricky Reusser's
 [*Strange Attractors on the GPU, Part 2*](https://observablehq.com/@rreusser/strange-attractors-on-the-gpu-part-2)
 — same systems, same parameters, same Runge–Kutta-on-a-texture trick — rebuilt as
 a dependency-free WebGL2 page with a director that keeps it interesting for hours.
+The other eighty-six come from William Gilpin's
+[dysts](https://github.com/williamgilpin/dysts) catalogue: 3D and 4D flows,
+forced oscillators, and 2D maps (see [Systems from dysts](#systems-from-dysts)).
 
 Each system holds the screen for five minutes, with a panel in the top right
 that says where it came from and what it was built to describe, creeping upward
@@ -98,20 +102,99 @@ journalctl --user -u attractor-idle -u attractor-screensaver -f
 
 Run `install.sh` on the host, not inside a toolbox or container.
 
+## Lie brackets of dysts systems
+
+Pick any two of the 3-D flows in [dysts](https://github.com/williamgilpin/dysts)
+and watch their Lie bracket
+
+    [f, g](x) = (∂f/∂x) g(x) − (∂g/∂x) f(x)
+
+as a system of its own:
+
+```sh
+bin/attractors --bracket Rossler SprottA    # build it if needed, hold it on screen
+bin/attractors --lie                        # cycle every bracket built so far
+```
+
+The bracket is computed with [autoLie](https://github.com/virati/autoLie)
+(a submodule; see `third_party/`). `tools/lie_pairs.py` traces both
+right-hand sides to sympy, forms the bracket in closed form, prints it as GLSL
+and refuses it unless it agrees with autoLie's autograd bracket on the
+attractor. Then it runs the field through the same RK4 the shader uses, to pick
+a time step, a seed and a view, and compiles the shader with
+`glslangValidator`.
+
+```sh
+python tools/lie_pairs.py list                # the 81 dysts flows that trace cleanly
+python tools/lie_pairs.py add Hadley Tsucs2   # build and keep one
+python tools/lie_pairs.py search --count 10   # keep random pairs that come out chaotic
+python tools/lie_pairs.py remove Hadley Tsucs2
+```
+
+Most brackets do not have an attractor. 48 of the 81 systems have constant
+divergence, and since div [f, g] = g·∇(div f) − f·∇(div g), any two of those
+bracket to a volume-preserving field, which cannot attract anything. Most of
+the rest bracket to cubic fields that run off to infinity. Of 120 pairs drawn
+from the other 33, 16 had a bounded bracket. An unbounded one is kept anyway
+when you ask for it by name: [g, f] (the same curves run backwards) is tried
+first, and failing that, particles are re-seeded near f's attractor whenever
+they stray, so you see the bracket's flow where it matters. The history panel
+says which you are looking at.
+
+Setup, once:
+
+```sh
+git submodule update --init
+uv venv .venv && uv pip install --python .venv/bin/python -r tools/requirements-lie.txt
+```
+
 ## Controls
 
-Interactive mode only — in `--idle` mode any input dismisses the screensaver.
+Interactive mode only — in `--idle` mode any input dismisses the screensaver,
+except <kbd>C</kbd>, which flags the system and leaves it running.
 
 | | |
 |---|---|
 | <kbd>←</kbd> <kbd>→</kbd> | previous / next attractor |
+| <kbd>↑</kbd> <kbd>↓</kbd> | more / fewer particles, ×1.19 per press; the change fizzles in/out without restarting |
 | <kbd>R</kbd> | reroll the palette, camera and line style |
 | <kbd>space</kbd> | hold on this one |
 | <kbd>H</kbd> | hide the overlay |
 | <kbd>I</kbd> | hide the history panel on its own |
+| <kbd>C</kbd> | flag this system for later analysis (works in `--idle` too) |
+| <kbd>J</kbd> | show / hide the Jacobian support grid |
 | <kbd>F</kbd> | fullscreen |
+| <kbd>?</kbd> | show / hide the key list (shown for 10 s at start) |
 | drag / scroll | orbit / zoom |
 | scroll over the panel | read at your own pace; auto-scroll resumes after 12s |
+
+## Flagging systems
+
+Press <kbd>C</kbd> on anything worth a closer look. A line goes to
+`~/.local/share/attractors/flagged.jsonl` (`ATTRACTORS_FLAGS` overrides) with
+the field as GLSL, the parameters at that moment (drifted ones included) and the
+published ones, the Jacobian support, `dt`, the seed box and view, and for a Lie
+bracket the two dysts systems. A toast at the top says where it went.
+
+```sh
+bin/attractors --flagged          # one line per system, with its Jacobian support
+python3 tools/flagged.py --json   # latest record per system
+```
+
+or `pandas.read_json(path, lines=True)`. The flag file is written by the
+launcher's server; `dist/attractors.html` opened as a bare file has none, so
+there the record goes to the browser's localStorage and the toast says so.
+
+## Jacobian support
+
+`--jacobian` (or <kbd>J</kbd>) shows a frosted 3×3 grid, rows ẋ ẏ ż and columns
+x y z: red where ∂fᵢ/∂xⱼ is nonzero, clear where it is zero. An entry is live
+when its variable appears in the component and its partial, by central
+differences at 64 trajectories of the trail buffer and the current parameters,
+is nonzero somewhere on the attractor — so a term with a zero coefficient reads
+as absent. A 2D map leaves the ż row empty; a 4D system shows its first three
+coordinates, with w held at each sample's value. In `--continuous` mode it is
+rechecked every two seconds.
 
 ## Options
 
@@ -128,12 +211,22 @@ bin/attractors --idle duration=30 theme=dark particles=2048
 | `theme` | `any` | `dark`, `paper`, or `any` |
 | `oled` | `1` | `0` restores the designed backgrounds and the light palettes |
 | `attractor` | — | pin the opening system, e.g. `attractor=Lorenz` |
-| `particles` | `1024` | trajectories simulated in parallel |
-| `steps` | `180` | samples per trail, i.e. how long the comet tails are (2–512) |
+| `set` | `classic` | the 129 systems (Reusser's 43 and dysts's 86); `lie` cycles the Lie brackets (below), `all` both |
+| `look` | — | `notebook`: Reusser's rendering — white paper, flat fat strokes, framed from inside |
+| `palette` | random | pin one by name, e.g. `palette=Notebook` (see `src/palettes.js`) |
+| `zoom` | `1` | frame tighter (>1) or looser (<1) than the director would |
+| `msaa` | GPU max | multisample count for the offscreen target; caps it |
+| `bloom` | `0.55` | glow strength on dark palettes; `0` for none |
+| `bloomThreshold` | `0.3` | brightness where the glow starts |
+| `post` | `1` | `0` draws straight to the canvas: browser MSAA, no bloom |
+| `particles` | `384` | trajectories simulated in parallel |
+| `steps` | `50` | samples per trail, i.e. how long the comet tails are (2–512) |
 | `speed` | `1` | integration steps per display frame |
 | `dpr` | `2` | device-pixel-ratio ceiling |
 | `hud` | `1` | `0` hides the name and equations |
 | `history` | `1` | `0` hides the history panel |
+| `jacobian` | `0` | `1` shows the Jacobian support grid (`--jacobian`) |
+| `dots` | `0` | `1` draws each sample as a dot instead of a trail (`--dots`): the joint discs of the old renderer without the segments, which is how the dysts branch drew maps |
 | `continuous` | — | drift the parameters instead of holding them fixed |
 | `sweep` | `0.12` | drift amplitude, as a fraction of each published value |
 | `sweepPeriod` | `55` | seconds for the base drift cycle |
@@ -143,6 +236,7 @@ bin/attractors --idle duration=30 theme=dark particles=2048
 | `width` | random 4–11 | stroke thickness, in pixels |
 | `taper` | random 0.1–0.6 | how sharply the stroke narrows toward the tail |
 | `tailFade` | random 0.08–0.42 | how quickly the tail fades out |
+| `smooth` | `4` | curve pieces per integration step (1–16); `1` draws straight chords |
 
 ## OLED power
 
@@ -214,6 +308,16 @@ visible. It will matter on a sparse, long-tailed setting.
 
 ## The trail
 
+Between two samples the trail is a curve, not a straight line: a centripetal
+Catmull-Rom spline through the two samples and their neighbours, evaluated in
+the vertex shader and cut into `smooth` pieces. Where the flow is fast the
+samples are far apart, and drawn as chords the outer loops came out as
+polygons. Centripetal knots (spacing by the square root of chord length) are
+the variant that cannot overshoot into a loop or cusp the trajectory never
+made. Ends of a trail and re-seed jumps get a reflected phantom neighbour, so
+the curve just carries the chord on there. It costs nothing in the simulation;
+the draw has `smooth` times as many instances.
+
 `steps` is the trail length: how many past positions of each particle are drawn
 behind it. Each trail is one trajectory, so cutting `steps` and raising
 `particles` trades comet tails for a swarm of separate moving things.
@@ -254,6 +358,65 @@ While the notes were being written it turned out that `Four-wing` and
 `Wang-Sun` are the same system: identical equations, identical parameters,
 entered twice under different names. Both entries say so.
 
+## Systems from dysts
+
+[`src/dysts.js`](src/dysts.js) is generated from the dysts package by
+[`tools/gen-dysts.py`](tools/gen-dysts.py), and the playlist is Reusser's 43
+followed by these, shuffled together.
+
+```sh
+uv venv .venv && uv pip install --python .venv/bin/python dysts sympy
+.venv/bin/python tools/gen-dysts.py     # -> src/dysts.js
+node tools/check-dysts.mjs              # GLSL, run as JS, against sympy
+node tools/build-single.mjs
+```
+
+**Equations.** dysts writes each system as a Python right-hand side. The
+generator calls it with sympy symbols in place of numbers, with `np` swapped for
+a shim that answers in sympy, which gives the equations back as expressions. It
+checks those against dysts's own `rhs` at random points, prints them as GLSL —
+integer powers written out as products, since GLSL's `pow()` is undefined for a
+negative base — and `check-dysts.mjs` then evaluates the printed GLSL as
+JavaScript at recorded points to catch printer mistakes without a GPU.
+
+**Pacing.** Reusser chose each step size by eye. Measured against dysts's
+characteristic period for the 23 systems both sets carry, his steps come to a
+median of about 300 frames per period, so every dysts flow is paced at that. A
+float32 RK4 written to mirror the shader, seeded exactly as the shader seeds,
+then splits each frame into as many substeps as it takes for the settled shape
+to stop changing, and the settled cloud sets the view.
+
+**Kinds of system.**
+
+- *Flows in three or four dimensions.* The state texel has four channels, so a
+  4D (hyperchaotic) system fits as it is; the picture is its first three
+  coordinates.
+- *Forced oscillators* (Van der Pol, FitzHugh–Nagumo, Brusselator, stick-slip,
+  the fluid trampoline). These are 2D systems driven by a clock, carried as a
+  third coordinate that grows without bound. The shader keeps it to [0, 2π),
+  which is safe because the equations only see it through sines and cosines,
+  and the renderer draws it as the angle round a torus, so the wrap never
+  shows. Starting phases are spread round the clock so the ring fills at once.
+- *2D maps* (Hénon, Ikeda, De Jong, Tinkerbell, Chirikov's standard map and
+  others). Maps are drawn with the same trails as every other system, lying
+  flat on the floor under a camera that looks down and turns them like a
+  record. The standard map is periodic in both coordinates and is drawn on its
+  torus, every coordinate taken mod 2π.
+
+**What is left out.** 66 of dysts's 152 systems, each with its reason in the
+header of `src/dysts.js`: the 31 that Reusser's set already carries (his tuned
+versions are kept), 1D maps, delay equations, flows of five dimensions or more,
+systems whose unbounded coordinates are angles rather than a single forcing
+clock (the ABC flow, the double pendulum, the swinging Atwood machine), a
+handful whose right-hand sides are not plain arithmetic, and the few that do
+not survive the float32 mirror — the baker's map collapses to zero; Sprott L,
+Q, the Sprott jerk system, Turchin–Hanski and the Bogdanov map shed stragglers
+far outside the attractor; and Gumowski–Mira and the gingerbreadman fall onto
+periodic orbits from the shader's seeds.
+
+The history panel shows dysts's one-line description and citation for these;
+the longer notes exist only for Reusser's systems.
+
 ## Continuous mode
 
 `--continuous` stops treating the published parameter values as fixed and lets
@@ -287,7 +450,9 @@ a ring buffer.
 4th-order Runge–Kutta step through the attractor's derivative — compiled into the
 shader from the system's own GLSL source — and writes a one-pixel-wide column,
 which is then blitted back into the ring. Trajectories that escape are pulled
-back along their ray; ones that go non-finite are re-seeded.
+back along their ray; ones that go non-finite are re-seeded. A map is iterated
+instead, and the shader is compiled per system with its dimension, flow-or-map
+and wrapping baked in.
 
 **Drawing.** Every segment and every joint is an instanced quad whose corners the
 vertex shader places in *screen* space, so stroke width is in pixels regardless of
@@ -306,7 +471,10 @@ the camera into the next county.
 
 ```
 index.html                 page shell, overlay, styling
-src/attractors.js          the 43 systems (generated)
+src/attractors.js          Reusser's 43 systems (generated), merged with dysts
+src/dysts.js               86 systems from dysts (generated)
+src/lie-attractors.js      Lie brackets of dysts pairs (generated)
+src/catalog.js             the named sets: classic, lie, all
 src/simulation.js          state texture, RK4 integrator, spin-up
 src/lines.js               instanced trail renderer
 src/stage.js               the grid room and floor
@@ -315,11 +483,18 @@ src/director.js            playlist, palettes, transitions
 src/palettes.js            15 colour schemes
 src/scene.js               frame composition
 src/format.js              GLSL derivatives -> readable equations
+src/jacobian.js            which Jacobian entries are nonzero, and the grid
 src/main.js                loop, quality ladder, input
 bin/attractors             kiosk launcher
-bin/serve.py               static server with a /__quit endpoint
+bin/serve.py               static server with /__quit and /__flag endpoints
 tools/gen-attractors.mjs   regenerate src/attractors.js from the notebook
+tools/gen-dysts.py         regenerate src/dysts.js from the dysts package
+tools/check-dysts.mjs      check the generated GLSL against sympy
 tools/build-single.mjs     bundle to dist/attractors.html
+tools/lie_pairs.py         build Lie brackets of dysts pairs with autoLie
+tools/lie-pairs.json       the brackets kept so far (source of the JS)
+tools/flagged.py           list the systems flagged with C
+third_party/autoLie        submodule: Lie derivatives and brackets
 ```
 
 To re-derive the attractor table from the source notebook:
@@ -342,3 +517,9 @@ seeding and the grid room are Ricky Reusser's, from
 [*Strange Attractors on the GPU, Part 2*](https://observablehq.com/@rreusser/strange-attractors-on-the-gpu-part-2)
 (and [Part 1](https://observablehq.com/d/ab6cd8bb0137889c), which explains the
 simulation properly). Each attractor's own paper is cited in the overlay.
+
+The other eighty-six systems, their equations, parameters, initial conditions,
+characteristic periods, descriptions and citations come from William Gilpin's
+[dysts](https://github.com/williamgilpin/dysts) (Gilpin, *Chaos as an
+interpretable benchmark for forecasting and data-driven modelling*, NeurIPS
+2021). The GLSL translation, pacing and views are generated here.
