@@ -1,5 +1,5 @@
 // Every system the screensaver knows, in named sets. `classic` is Reusser's
-// collection; `lie` holds the Lie brackets of dysts pairs that
+// collection followed by the dysts catalogue (src/dysts.js); `lie` holds the Lie brackets of dysts pairs that
 // tools/lie_pairs.py has built; `all` is both.
 
 import { ATTRACTORS } from './attractors.js';

@@ -14,6 +14,7 @@
 // tight turn between long steps.
 
 import { program } from './glutil.js';
+import { hasFlag } from './simulation.js';
 
 const VERT = `#version 300 es
 precision highp float;
@@ -26,9 +27,12 @@ uniform sampler2D uState, uLife;
 uniform ivec4 uRing;      // steps, particles, head, filled
 uniform float uColorCount;
 uniform int uSegsPerTrail, uSub, uShadow, uBlend;
+uniform int uPoints;      // 1: each instance is one sample, drawn as a dot
+uniform int uHasFlag;     // 1: state w is the re-seed flag (see simulation.js)
 uniform vec2 uResolution; // device pixels
 uniform float uWidth, uFade, uTailFade, uColorMode, uFloorY;
 uniform vec3 uColor1, uColor2, uBackground, uShadowColor;
+uniform vec3 uTorus;      // (on, R, x centre), for systems with a phase clock in z
 
 out vec3 vCapsule;   // (pixels along from A, pixels across, segment length)
 out vec2 vRadius;    // radius at A and at B, pixels
@@ -39,9 +43,19 @@ vec3 quasirandom (float n) {
   return fract(0.5 + n * vec3(1.0 / g, 1.0 / (g * g), 1.0 / (g * g * g))).zyx;
 }
 
+// A forced oscillator's state is (x, y, phase). Drawn as is, the phase would be
+// a coordinate that wraps from 2pi back to 0 and the trail would jump across the
+// box; drawn as the angle round a torus, the wrap is invisible and the picture is
+// the textbook one. A 4D system is drawn by its first three coordinates.
+vec3 display (vec4 s) {
+  if (uTorus.x < 0.5) return s.xyz;
+  float r = uTorus.y + s.x - uTorus.z;
+  return vec3(r * cos(s.z), s.y, r * sin(s.z));
+}
+
 vec3 worldOf (int particle, int slot) {
   int column = (uRing.z + 1 + slot) % uRing.x;
-  return (uTransform * vec4(texelFetch(uState, ivec2(column, particle), 0).xyz, 1.0)).xyz;
+  return (uTransform * vec4(display(texelFetch(uState, ivec2(column, particle), 0)), 1.0)).xyz;
 }
 
 vec4 clipOf (vec3 world) {
@@ -67,6 +81,7 @@ vec3 catmullRom (vec3 p0, vec3 p1, vec3 p2, vec3 p3, float u) {
 // The simulation writes w = 0 into a sample it had to re-seed rather than
 // integrate, so the segment arriving at it is a jump, not a piece of trail.
 bool reseeded (int particle, int slot) {
+  if (uHasFlag == 0) return false;
   int column = (uRing.z + 1 + slot) % uRing.x;
   return texelFetch(uState, ivec2(column, particle), 0).w < 0.5;
 }
@@ -86,13 +101,17 @@ void main () {
   // Slots older than what has actually been simulated are collapsed away.
   int oldest = steps - uRing.w;
   bool alive = slot >= oldest;
-  if (reseeded(particle, slot + 1)) alive = false;
+  // A map's successive iterates land anywhere on the attractor, so a line
+  // between them is noise. Its trail is drawn as the samples alone: each one a
+  // capsule of zero length, which is a dot, the older ones smaller and fading.
+  bool points = uPoints == 1;
+  if (reseeded(particle, points ? slot : slot + 1)) alive = false;
 
   float denom = float(steps - 1);
   float u0 = float(sub) / float(uSub);
   float u1 = float(sub + 1) / float(uSub);
   float paramA = (float(slot) + u0) / denom;
-  float paramB = (float(slot) + u1) / denom;
+  float paramB = points ? paramA : (float(slot) + u1) / denom;
   float pn = (float(particle) + 0.5) / uColorCount;
 
   // A particle fizzling out pulls its tail in toward the head and thins as it
@@ -104,7 +123,7 @@ void main () {
   // ends of the trail, or across a re-seed jump -- a phantom point is reflected
   // through the end, which carries the chord's own direction on.
   vec3 p1 = worldOf(particle, slot);
-  vec3 p2 = worldOf(particle, slot + 1);
+  vec3 p2 = points ? p1 : worldOf(particle, slot + 1);
   bool hasPrev = slot - 1 >= oldest && !reseeded(particle, slot);
   bool hasNext = slot + 2 < steps && !reseeded(particle, slot + 2);
   vec3 p0 = hasPrev ? worldOf(particle, slot - 1) : 2.0 * p1 - p2;
@@ -182,7 +201,7 @@ in vec3 vCapsule;
 in vec2 vRadius;
 in vec4 vColor;
 
-uniform int uShadow, uBlend;
+uniform int uShadow, uBlend, uPoints;
 uniform float uShading, uDither;
 uniform vec2 uBorderWidth;
 uniform vec4 uBorderColor;
@@ -225,7 +244,8 @@ void main () {
   float isBorder = linearstep(threshold.x, threshold.y, sdf);
   // Ink the sides only. A cap mostly lies over the neighbouring segment, and
   // inked it would draw a ring across the stroke at every sample.
-  float sides = 1.0 - linearstep(0.0, 0.5 * r, beyond);
+  // A dot has no neighbours, so it is inked all the way round.
+  float sides = uPoints == 1 ? 1.0 : 1.0 - linearstep(0.0, 0.5 * r, beyond);
 
   vec3 rgb = mix(vColor.rgb * shade, uBorderColor.rgb, isBorder * uBorderColor.a * sides);
   fragColor = vec4(rgb + uDither * dither(gl_FragCoord.xy) / 255.0, edge);
@@ -280,6 +300,8 @@ export class TrailRenderer {
     gl.uniform3fv(u.uBackground, style.background);
     gl.uniform3fv(u.uShadowColor, style.shadowColor);
     gl.uniform1i(u.uShadow, shadow ? 1 : 0);
+    const torus = style.torus;
+    gl.uniform3f(u.uTorus, torus ? 1 : 0, torus ? torus[0] : 0, torus ? torus[1] : 0);
     gl.uniform1f(u.uShading, style.shading);
     gl.uniform1f(u.uDither, dither ? 1 : 0);
     gl.uniform2f(u.uBorderWidth,
@@ -287,10 +309,15 @@ export class TrailRenderer {
       2.0 * style.borderWidth * dpr - 0.75);
     gl.uniform4f(u.uBorderColor, ...style.borderColor, style.borderOpacity);
 
-    const sub = Math.max(1, Math.round(style.subdivisions ?? 4));
-    gl.uniform1i(u.uSegsPerTrail, sim.steps - 1);
+    // A map is drawn as one dot per sample rather than a capsule per step.
+    const points = !!style.points;
+    const sub = points ? 1 : Math.max(1, Math.round(style.subdivisions ?? 4));
+    const segs = points ? sim.steps : sim.steps - 1;
+    gl.uniform1i(u.uPoints, points ? 1 : 0);
+    gl.uniform1i(u.uHasFlag, sim.attractor && hasFlag(sim.attractor) ? 1 : 0);
+    gl.uniform1i(u.uSegsPerTrail, segs);
     gl.uniform1i(u.uSub, sub);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sim.drawRows * (sim.steps - 1) * sub);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sim.drawRows * segs * sub);
 
     gl.bindVertexArray(null);
   }

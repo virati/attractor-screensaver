@@ -48,8 +48,9 @@ export class HistoryPanel {
   }
 
   show(attractor) {
-    // Generated systems (the Lie brackets) carry their own notes.
-    const entry = attractor.history || HISTORY[attractor.name];
+    // Generated systems (the dysts ones and the Lie brackets) carry their own
+    // notes; a hand-written entry under the same name wins.
+    const entry = HISTORY[attractor.name] || attractor.history || null;
     this.root.classList.toggle('empty', !entry);
     this.originEl.textContent = entry ? entry.origin : '';
 

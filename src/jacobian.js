@@ -7,7 +7,7 @@
 import { splitComponents } from './format.js';
 
 const VARS = ['x', 'y', 'z'];
-const MATH = 'const { sin, cos, tan, exp, log, abs, sign, sqrt, pow, tanh, atan, floor, min, max } = Math;';
+const MATH = 'const { sin, cos, tan, exp, log, abs, sign, sqrt, pow, sinh, cosh, tanh, atan, floor, min, max } = Math;';
 
 const compiled = new Map();
 
@@ -19,12 +19,14 @@ function compile(attractor) {
   const parts = splitComponents(attractor.deriv).slice(0, 3);
   let fn = null;
   try {
-    fn = new Function('x', 'y', 'z', 't', 'p',
+    fn = new Function('x', 'y', 'z', 'w', 't', 'p',
       `${MATH} const { ${names.join(', ')} } = p; return [${parts.join(', ')}];`);
   } catch (e) {
     fn = null;
   }
-  const mentions = parts.map(src => VARS.map(v => new RegExp(`\\b${v}\\b`).test(src)));
+  // A 2D system (a map) has no third row; a 4D one is shown by its first three.
+  const mentions = [0, 1, 2].map(i =>
+    VARS.map(v => i < parts.length && new RegExp(`\\b${v}\\b`).test(parts[i])));
   const entry = { fn, mentions };
   compiled.set(attractor.name, entry);
   return entry;
@@ -37,6 +39,8 @@ export function jacobianSupport(attractor, params, positions, maxSamples = 400) 
   if (!fn || !positions || !positions.length) return mentions;
 
   const count = positions.length / 4;
+  // w is the 4th coordinate of a 4D system; otherwise it is the re-seed flag.
+  const fourD = (attractor.dim || 3) === 4;
   const stride = Math.max(1, Math.floor(count / maxSamples));
   const peak = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   let scale = 0;
@@ -47,8 +51,14 @@ export function jacobianSupport(attractor, params, positions, maxSamples = 400) 
       const h = 1e-4 * (1 + Math.abs(p[j]));
       const a = p.slice(), b = p.slice();
       a[j] += h; b[j] -= h;
-      const fa = fn(a[0], a[1], a[2], 0, params);
-      const fb = fn(b[0], b[1], b[2], 0, params);
+      const w = fourD ? positions[k * 4 + 3] : 0;
+      let fa, fb;
+      try {
+        fa = fn(a[0], a[1], a[2], w, 0, params);
+        fb = fn(b[0], b[1], b[2], w, 0, params);
+      } catch (e) {
+        return mentions;   // a function with no Math twin: fall back to the source
+      }
       for (let i = 0; i < 3; i++) {
         const d = Math.abs((fa[i] - fb[i]) / (2 * h));
         if (!Number.isFinite(d)) continue;
