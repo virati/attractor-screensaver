@@ -74,6 +74,7 @@ export class Director {
     palette = null,
     zoom = 1,
     blend = true,
+    dots = false,
     onChange = () => {}
   } = {}) {
     this.scene = scene;
@@ -86,6 +87,7 @@ export class Director {
     this.trail = trail;
     this.oled = oled;
     this.blend = blend;
+    this.dots = dots;
     this.palette = palette;
     this.zoom = zoom;
     this.onChange = onChange;
@@ -133,7 +135,6 @@ export class Director {
     const chosen = pool[Math.floor(r() * pool.length)];
     const palette = this.oled ? oledSafe(chosen) : chosen;
     const flip = r() < 0.5;
-    const points = !!attractor.flat;
 
     // `this.trail` pins whichever of width/fade/tailFade were asked for. The
     // random values are still drawn either way, so pinning one does not shift
@@ -158,12 +159,12 @@ export class Director {
       // 0 colours by the particle's seed radius, 1 by its index. The notebook
       // offers only these two ends; a value between them is ours.
       colorBy: r() < 0.7 ? 0 : 1,
-      // A map is a cloud of points lying flat. Its shadow would land exactly
-      // under it, and the side-of-stroke shading and border ink have no stroke
-      // to follow, so all three are off; the points are a few pixels across.
-      ...(points ? {
-        points: true,
-        shadow: false,
+      // dots=1: discs at the samples instead of trails. They have no stroke for
+      // the side shading and border ink to follow, so those are off, and they
+      // are a few pixels across. A flat map's shadow would land right under it.
+      ...(this.dots ? {
+        dots: true,
+        shadow: attractor.flat ? false : r() < 0.7,
         shading: 0.1,
         borderOpacity: 0,
         width: lerp(1.6, 3.4, r())

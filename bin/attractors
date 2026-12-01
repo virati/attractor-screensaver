@@ -10,6 +10,7 @@
 #   attractors --lie           # cycle the Lie brackets built by tools/lie_pairs.py
 #   attractors --bracket Lorenz Rossler   # build (if needed) and hold one dysts pair's bracket
 #   attractors --jacobian      # show which Jacobian entries are nonzero (J toggles it)
+#   attractors --dots          # draw each sample as a dot instead of a trail
 #   attractors --flagged       # list systems flagged with C (python3 tools/flagged.py)
 #
 # Anything else you pass is appended to the page's query string, e.g.
@@ -33,11 +34,12 @@ while [[ $# -gt 0 ]]; do
     --all-displays|-a) ALL_DISPLAYS=1 ;;
     --lie|-l)          QUERY+=("set=lie") ;;
     --jacobian|-j)     QUERY+=("jacobian=1") ;;
+    --dots|-d)         QUERY+=("dots=1") ;;
     --flagged)         exec "${PYTHON:-python3}" "$ROOT/tools/flagged.py" ;;
     --bracket|-L)
       [[ $# -ge 2 ]] || { echo "--bracket needs two dysts system names" >&2; exit 2; }
       BRACKET=("$1" "$2"); shift 2 ;;
-    --help|-h)         sed -n '2,16p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    --help|-h)         sed -n '2,17p' "$0" | sed 's/^# \?//'; exit 0 ;;
     -*)                echo "unknown option: $arg" >&2; exit 2 ;;
     *)                 QUERY+=("$arg") ;;
   esac

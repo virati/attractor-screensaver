@@ -226,6 +226,7 @@ bin/attractors --idle duration=30 theme=dark particles=2048
 | `hud` | `1` | `0` hides the name and equations |
 | `history` | `1` | `0` hides the history panel |
 | `jacobian` | `0` | `1` shows the Jacobian support grid (`--jacobian`) |
+| `dots` | `0` | `1` draws each sample as a dot instead of a trail (`--dots`): the joint discs of the old renderer without the segments, which is how the dysts branch drew maps |
 | `continuous` | — | drift the parameters instead of holding them fixed |
 | `sweep` | `0.12` | drift amplitude, as a fraction of each published value |
 | `sweepPeriod` | `55` | seconds for the base drift cycle |
@@ -397,8 +398,7 @@ to stop changing, and the settled cloud sets the view.
   and the renderer draws it as the angle round a torus, so the wrap never
   shows. Starting phases are spread round the clock so the ring fills at once.
 - *2D maps* (Hénon, Ikeda, De Jong, Tinkerbell, Chirikov's standard map and
-  others). Successive iterates of a map land anywhere on the attractor, so a
-  line between them is noise. Maps are drawn as point clouds instead, lying
+  others). Maps are drawn with the same trails as every other system, lying
   flat on the floor under a camera that looks down and turns them like a
   record. The standard map is periodic in both coordinates and is drawn on its
   torus, every coordinate taken mod 2π.

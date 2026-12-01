@@ -27,8 +27,8 @@ uniform sampler2D uState, uLife;
 uniform ivec4 uRing;      // steps, particles, head, filled
 uniform float uColorCount;
 uniform int uSegsPerTrail, uSub, uShadow, uBlend;
-uniform int uPoints;      // 1: each instance is one sample, drawn as a dot
 uniform int uHasFlag;     // 1: state w is the re-seed flag (see simulation.js)
+uniform int uDots;        // 1: each instance is one sample, drawn as a dot
 uniform vec2 uResolution; // device pixels
 uniform float uWidth, uFade, uTailFade, uColorMode, uFloorY;
 uniform vec3 uColor1, uColor2, uBackground, uShadowColor;
@@ -101,17 +101,17 @@ void main () {
   // Slots older than what has actually been simulated are collapsed away.
   int oldest = steps - uRing.w;
   bool alive = slot >= oldest;
-  // A map's successive iterates land anywhere on the attractor, so a line
-  // between them is noise. Its trail is drawn as the samples alone: each one a
-  // capsule of zero length, which is a dot, the older ones smaller and fading.
-  bool points = uPoints == 1;
-  if (reseeded(particle, points ? slot : slot + 1)) alive = false;
+  // dots=1: the trail is drawn as its samples alone, each a capsule of zero
+  // length, which is a disc -- the joint discs of the old renderer without the
+  // segments between them. Older ones are smaller and fade, as a trail does.
+  bool dots = uDots == 1;
+  if (reseeded(particle, dots ? slot : slot + 1)) alive = false;
 
   float denom = float(steps - 1);
   float u0 = float(sub) / float(uSub);
   float u1 = float(sub + 1) / float(uSub);
   float paramA = (float(slot) + u0) / denom;
-  float paramB = points ? paramA : (float(slot) + u1) / denom;
+  float paramB = dots ? paramA : (float(slot) + u1) / denom;
   float pn = (float(particle) + 0.5) / uColorCount;
 
   // A particle fizzling out pulls its tail in toward the head and thins as it
@@ -123,7 +123,7 @@ void main () {
   // ends of the trail, or across a re-seed jump -- a phantom point is reflected
   // through the end, which carries the chord's own direction on.
   vec3 p1 = worldOf(particle, slot);
-  vec3 p2 = points ? p1 : worldOf(particle, slot + 1);
+  vec3 p2 = dots ? p1 : worldOf(particle, slot + 1);
   bool hasPrev = slot - 1 >= oldest && !reseeded(particle, slot);
   bool hasNext = slot + 2 < steps && !reseeded(particle, slot + 2);
   vec3 p0 = hasPrev ? worldOf(particle, slot - 1) : 2.0 * p1 - p2;
@@ -201,7 +201,7 @@ in vec3 vCapsule;
 in vec2 vRadius;
 in vec4 vColor;
 
-uniform int uShadow, uBlend, uPoints;
+uniform int uShadow, uBlend, uDots;
 uniform float uShading, uDither;
 uniform vec2 uBorderWidth;
 uniform vec4 uBorderColor;
@@ -245,7 +245,7 @@ void main () {
   // Ink the sides only. A cap mostly lies over the neighbouring segment, and
   // inked it would draw a ring across the stroke at every sample.
   // A dot has no neighbours, so it is inked all the way round.
-  float sides = uPoints == 1 ? 1.0 : 1.0 - linearstep(0.0, 0.5 * r, beyond);
+  float sides = uDots == 1 ? 1.0 : 1.0 - linearstep(0.0, 0.5 * r, beyond);
 
   vec3 rgb = mix(vColor.rgb * shade, uBorderColor.rgb, isBorder * uBorderColor.a * sides);
   fragColor = vec4(rgb + uDither * dither(gl_FragCoord.xy) / 255.0, edge);
@@ -309,11 +309,11 @@ export class TrailRenderer {
       2.0 * style.borderWidth * dpr - 0.75);
     gl.uniform4f(u.uBorderColor, ...style.borderColor, style.borderOpacity);
 
-    // A map is drawn as one dot per sample rather than a capsule per step.
-    const points = !!style.points;
-    const sub = points ? 1 : Math.max(1, Math.round(style.subdivisions ?? 4));
-    const segs = points ? sim.steps : sim.steps - 1;
-    gl.uniform1i(u.uPoints, points ? 1 : 0);
+    // dots=1: one disc per sample instead of a capsule per curve piece.
+    const dots = !!style.dots;
+    const sub = dots ? 1 : Math.max(1, Math.round(style.subdivisions ?? 4));
+    const segs = dots ? sim.steps : sim.steps - 1;
+    gl.uniform1i(u.uDots, dots ? 1 : 0);
     gl.uniform1i(u.uHasFlag, sim.attractor && hasFlag(sim.attractor) ? 1 : 0);
     gl.uniform1i(u.uSegsPerTrail, segs);
     gl.uniform1i(u.uSub, sub);

@@ -84,6 +84,8 @@ const OPTS = {
   // opaquely. Blended, every disc shows through and the trails read as chains
   // of beads. `blend=1` if you want to see it.
   blend: flag('blend'),
+  // Draw each sample as a dot instead of a trail (--dots).
+  dots: flag('dots'),
   // The scene is drawn offscreen at the GPU's highest multisample count (msaa=
   // to cap it), then bloomed. post=0 draws straight to the canvas as before;
   // bloom=0 keeps the antialiasing and drops the glow.
@@ -196,6 +198,7 @@ export async function boot() {
     palette: OPTS.palette,
     zoom: OPTS.zoom,
     blend: OPTS.blend,
+    dots: OPTS.dots,
     slice: sliceOf(OPTS.slice),
     // A count set with the arrow keys outranks the ladder for the session.
     quality: () => {
